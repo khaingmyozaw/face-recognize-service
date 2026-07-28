@@ -248,33 +248,84 @@
       ]
     },
     {
-      "name": "Video (future)",
+      "name": "Video",
       "item": [
         {
-          "name": "Video enroll (501 stub)",
+          "name": "Video enroll (multipart)",
           "request": {
             "method": "POST",
             "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Short video clip of a single person's face (mp4/mov/webm/mkv/avi)."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/video/enroll?sample_fps=1&max_frames=32",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "video", "enroll"],
+              "query": [
+                {
+                  "key": "sample_fps",
+                  "value": "1",
+                  "description": "Frames-per-second to sample. Defaults to VIDEO_SAMPLE_FPS."
+                },
+                {
+                  "key": "max_frames",
+                  "value": "32",
+                  "description": "Hard cap on frames processed. Defaults to VIDEO_MAX_FRAMES."
+                }
+              ]
+            },
+            "description": "Sample frames from a video, embed each face, and return a single aggregated (L2-normalized mean) embedding suitable for storage."
+          },
+          "response": []
+        },
+        {
+          "name": "Video enroll (base64 JSON)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_base64\": \"<paste base64-encoded video here>\",\n  \"sample_fps\": 1,\n  \"max_frames\": 32\n}",
+              "options": { "raw": { "language": "json" } }
+            },
             "url": {
               "raw": "{{baseUrl}}/v1/video/enroll",
               "host": ["{{baseUrl}}"],
               "path": ["v1", "video", "enroll"]
             },
-            "description": "Planned endpoint — currently returns 501 Not Implemented."
+            "description": "Same as multipart, but with a base64 JSON payload. `sample_fps` and `max_frames` are optional."
           },
           "response": []
         },
         {
-          "name": "Video identify (501 stub)",
+          "name": "Video identify (1:N, JSON)",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_base64\": \"<paste base64-encoded video here>\",\n  \"candidates\": [\n    {\n      \"user_id\": \"user-1\",\n      \"embedding\": [0.01, 0.02]\n    },\n    {\n      \"user_id\": \"user-2\",\n      \"embedding\": [0.03, 0.04]\n    }\n  ],\n  \"top_k\": 5,\n  \"threshold\": 0.40,\n  \"sample_fps\": 1,\n  \"max_frames\": 32\n}",
+              "options": { "raw": { "language": "json" } }
+            },
             "url": {
               "raw": "{{baseUrl}}/v1/video/identify",
               "host": ["{{baseUrl}}"],
               "path": ["v1", "video", "identify"]
             },
-            "description": "Planned endpoint — currently returns 501 Not Implemented."
+            "description": "Aggregate an embedding from the video, then rank it against candidate embeddings and return top-K matches. `top_k`, `threshold`, `sample_fps`, and `max_frames` are optional."
           },
           "response": []
         }

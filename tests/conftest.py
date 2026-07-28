@@ -10,7 +10,9 @@ from __future__ import annotations
 import base64
 import io
 import os
+import tempfile
 from collections.abc import Iterator
+from pathlib import Path
 
 os.environ.setdefault("API_KEY", "test-key-abcdefgh")
 os.environ.setdefault("LOG_LEVEL", "WARNING")
@@ -18,6 +20,7 @@ os.environ.setdefault("MATCH_THRESHOLD", "0.40")
 os.environ.setdefault("MIN_FACE_CONFIDENCE", "0.5")
 os.environ.setdefault("MAX_IMAGE_MB", "10")
 
+import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -26,7 +29,6 @@ from PIL import Image  # noqa: E402
 from app import main  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.services.face_engine import EngineInfo, FaceRecord  # noqa: E402
-
 
 API_KEY = os.environ["API_KEY"]
 AUTH_HEADERS = {"X-API-Key": API_KEY}
@@ -145,3 +147,46 @@ def jpeg_bytes() -> bytes:
 @pytest.fixture
 def jpeg_base64(jpeg_bytes: bytes) -> str:
     return base64.b64encode(jpeg_bytes).decode("ascii")
+
+
+def _write_test_video(
+    path: Path, *, frame_count: int = 6, width: int = 64, height: int = 64, fps: int = 6
+) -> None:
+    """Write a small MJPG-encoded AVI. MJPG ships with OpenCV on every platform."""
+    fourcc = cv2.VideoWriter_fourcc(*"MJPG")
+    writer = cv2.VideoWriter(str(path), fourcc, float(fps), (width, height))
+    if not writer.isOpened():
+        raise RuntimeError("Test fixture: cv2.VideoWriter failed to open (missing MJPG codec?).")
+    try:
+        for i in range(frame_count):
+            shade = int(30 + (200 * i / max(1, frame_count - 1)))
+            frame = np.full((height, width, 3), shade, dtype=np.uint8)
+            writer.write(frame)
+    finally:
+        writer.release()
+
+
+@pytest.fixture
+def video_bytes(tmp_path: Path) -> bytes:
+    """A small deterministic MJPG-encoded video with 6 frames at 6 fps."""
+    video_path = tmp_path / "sample.avi"
+    _write_test_video(video_path)
+    return video_path.read_bytes()
+
+
+@pytest.fixture
+def video_base64(video_bytes: bytes) -> str:
+    return base64.b64encode(video_bytes).decode("ascii")
+
+
+@pytest.fixture
+def tiny_video_path() -> Iterator[Path]:
+    """Persisted temp video path for tests that need a file on disk."""
+    fd, name = tempfile.mkstemp(suffix=".avi", prefix="facerec_test_")
+    os.close(fd)
+    path = Path(name)
+    try:
+        _write_test_video(path)
+        yield path
+    finally:
+        path.unlink(missing_ok=True)

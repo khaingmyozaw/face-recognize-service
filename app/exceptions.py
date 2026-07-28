@@ -48,3 +48,20 @@ class ModelNotReadyError(ServiceError):
 class NotImplementedYetError(ServiceError):
     code = "not_implemented"
     http_status = 501
+
+
+class VideoDecodeError(ServiceError):
+    code = "video_decode_error"
+    http_status = 400
+
+
+class VideoTooLargeError(ServiceError):
+    code = "video_too_large"
+    http_status = 413
+
+
+class NoFacesInVideoError(ServiceError):
+    """Raised when no frame in a video contains a detectable face."""
+
+    code = "no_faces_in_video"
+    http_status = 422

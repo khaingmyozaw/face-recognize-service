@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
+
 import numpy as np
 
 from app.exceptions import (
@@ -11,6 +14,15 @@ from app.exceptions import (
 from app.schemas.common import BoundingBox, FaceRecordOut
 from app.schemas.embed import SelectionStrategy
 from app.services.face_engine import FaceEngineProtocol, FaceRecord
+
+
+@dataclass
+class FrameEmbedding:
+    """Result of running the face pipeline on a single frame."""
+
+    frame_index: int
+    face: FaceRecord | None
+    face_count: int
 
 
 def detect_faces(
@@ -73,3 +85,51 @@ def embedding_from_image(
     if not face.embedding:
         raise InvalidEmbeddingError("Recognition model did not return an embedding.")
     return face, len(faces)
+
+
+def embed_frames(
+    engine: FaceEngineProtocol,
+    frames: Sequence[np.ndarray],
+    frame_indices: Sequence[int],
+    *,
+    min_confidence: float,
+    strategy: SelectionStrategy = "largest",
+) -> list[FrameEmbedding]:
+    """Run detection+embedding on each frame; missing faces are recorded (not raised)."""
+    if len(frames) != len(frame_indices):
+        raise ValueError("frames and frame_indices must be the same length.")
+
+    results: list[FrameEmbedding] = []
+    for idx, frame in zip(frame_indices, frames, strict=True):
+        faces = detect_faces(
+            engine, frame, min_confidence=min_confidence, with_embedding=True
+        )
+        if not faces:
+            results.append(FrameEmbedding(frame_index=idx, face=None, face_count=0))
+            continue
+        primary = select_primary_face(faces, strategy=strategy)
+        face = primary if primary.embedding else None
+        results.append(FrameEmbedding(frame_index=idx, face=face, face_count=len(faces)))
+    return results
+
+
+def aggregate_embeddings(embeddings: Sequence[Sequence[float]]) -> list[float]:
+    """Return the L2-normalized mean of a list of L2-normalized embeddings.
+
+    Averaging unit vectors and re-normalizing yields a robust identity vector
+    for a person seen across multiple frames.
+    """
+    if not embeddings:
+        raise InvalidEmbeddingError("Cannot aggregate an empty list of embeddings.")
+
+    stacked = np.stack(
+        [np.asarray(vec, dtype=np.float32) for vec in embeddings], axis=0
+    )
+    if not np.isfinite(stacked).all():
+        raise InvalidEmbeddingError("Frame embeddings contain non-finite values.")
+
+    mean = stacked.mean(axis=0)
+    norm = float(np.linalg.norm(mean))
+    if norm == 0.0:
+        raise InvalidEmbeddingError("Aggregated embedding has zero norm.")
+    return (mean / norm).astype(np.float32).tolist()

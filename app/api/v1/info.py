@@ -28,4 +28,10 @@ async def info(
         "min_face_confidence": settings.min_face_confidence,
         "max_image_mb": settings.max_image_mb,
         "max_identify_candidates": settings.max_identify_candidates,
+        "video": {
+            "max_video_mb": settings.max_video_mb,
+            "sample_fps": settings.video_sample_fps,
+            "max_frames": settings.video_max_frames,
+            "min_frames_with_face": settings.video_min_frames_with_face,
+        },
     }

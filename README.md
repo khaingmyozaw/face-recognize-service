@@ -60,14 +60,21 @@ All endpoints (except `GET /health`) require the `X-API-Key` header.
 | POST   | `/v1/compare/images`    | Cosine similarity between two images                       |
 | POST   | `/v1/verify`            | 1:1 match: image vs. stored embedding                      |
 | POST   | `/v1/identify`          | 1:N match: image vs. candidate embeddings (returns top-K)  |
-| POST   | `/v1/video/enroll`      | 501 stub (planned)                                         |
-| POST   | `/v1/video/identify`    | 501 stub (planned)                                         |
+| POST   | `/v1/video/enroll`      | Aggregate a robust embedding from a short video clip       |
+| POST   | `/v1/video/identify`    | 1:N match: video clip vs. candidate embeddings             |
 
 Every image-accepting endpoint accepts **either**:
 
 - `multipart/form-data` with a `file` field (recommended for `/detect` and `/embed`), **or**
 - `application/json` with an `image_base64` field (recommended for `/verify`, `/identify`,
   `/compare/images`).
+
+Video endpoints follow the same pattern with the field renamed to `video_base64`:
+
+- `POST /v1/video/enroll` — multipart `file` **or** JSON `{ "video_base64": "..." }`
+- `POST /v1/video/identify` — JSON only (needs a `candidates` list alongside the video)
+
+Supported video containers: `mp4`, `mov`, `m4v`, `webm`, `mkv`, `avi`.
 
 Error responses follow a consistent envelope:
 
@@ -163,6 +170,10 @@ All configuration is env-driven. See [`.env.example`](.env.example) for the full
 | `MATCH_THRESHOLD`         | `0.40`                 | Cosine-similarity threshold for `is_match`              |
 | `MAX_IMAGE_MB`            | `10`                   | Reject images larger than this                          |
 | `MAX_IDENTIFY_CANDIDATES` | `10000`                | Cap on candidate list length in `/v1/identify`          |
+| `MAX_VIDEO_MB`            | `50`                   | Reject videos larger than this                          |
+| `VIDEO_SAMPLE_FPS`        | `1.0`                  | Frames sampled per second of source video               |
+| `VIDEO_MAX_FRAMES`        | `32`                   | Hard cap on frames processed per video request          |
+| `VIDEO_MIN_FRAMES_WITH_FACE` | `1`                 | Minimum sampled frames that must contain a face         |
 
 ---
 
@@ -223,6 +234,15 @@ class FaceRecService
             ->throw()
             ->json();
     }
+
+    public function videoEnroll(string $videoPath): array
+    {
+        return Http::withHeaders(['X-API-Key' => $this->apiKey])
+            ->attach('file', fopen($videoPath, 'r'), basename($videoPath))
+            ->post("{$this->baseUrl}/v1/video/enroll")
+            ->throw()
+            ->json();
+    }
 }
 ```
 
@@ -250,6 +270,39 @@ Schema::create('face_embeddings', function (Blueprint $table) {
    uses the returned `best_match.user_id` if `is_match` is `true`.
 3. **Verify**: For a known user (e.g. login), Laravel loads that user's embedding and
    calls `POST /v1/verify`.
+
+---
+
+## Video pipeline
+
+The `/v1/video/*` endpoints work on **short clips of a single person**
+(3–10 seconds is a sweet spot). The service:
+
+1. Buffers the upload to a temp file and opens it with OpenCV.
+2. Samples up to `VIDEO_MAX_FRAMES` frames at `VIDEO_SAMPLE_FPS` frames-per-second
+   of source video.
+3. Runs detection + embedding on each frame; frames without a detectable face are
+   dropped from the aggregate but still counted in `frames_sampled`.
+4. Averages the resulting L2-normalized embeddings and re-normalizes to produce
+   one robust identity vector per clip.
+
+For **enrollment**, store the returned `embedding` in your DB — treat it
+identically to an embedding produced by `POST /v1/embed`. Video-derived
+embeddings tend to be more resilient to pose, lighting, and expression variation
+because they average over multiple frames.
+
+For **identification**, submit the video plus your candidate embeddings; the
+service will aggregate the video embedding and rank candidates in one call.
+
+Tuning tips:
+
+- If your source videos have very low motion, drop `VIDEO_SAMPLE_FPS` to `0.5`
+  to avoid embedding near-duplicate frames.
+- If a video is expected to always contain a face, raise
+  `VIDEO_MIN_FRAMES_WITH_FACE` (e.g. to 3) so the service rejects clips where
+  detection was unreliable instead of returning a low-quality embedding.
+- Per-request overrides (`sample_fps`, `max_frames`) are supported in both
+  video endpoints so you can experiment without redeploying.
 
 ---
 
@@ -281,9 +334,8 @@ ONNX models. Ideal for CI.
 
 ## Roadmap
 
-- Video-based enrollment (`POST /v1/video/enroll`)
-- Video-based identification (`POST /v1/video/identify`)
 - Batch endpoints (multiple images per request)
+- Per-frame breakdown in `/v1/video/identify` (return per-frame top match, not just aggregate)
 - Optional GPU providers (documented CUDA config)
 - Liveness / anti-spoofing checks
 

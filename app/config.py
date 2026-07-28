@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     max_image_mb: int = Field(10, ge=1, le=100)
     max_identify_candidates: int = Field(10_000, ge=1)
 
+    max_video_mb: int = Field(50, ge=1, le=1024)
+    video_sample_fps: float = Field(1.0, gt=0.0, le=30.0)
+    video_max_frames: int = Field(32, ge=1, le=1024)
+    video_min_frames_with_face: int = Field(1, ge=1)
+
     @field_validator("log_level")
     @classmethod
     def _validate_log_level(cls, value: str) -> str:
@@ -76,6 +81,9 @@ class Settings(BaseSettings):
 
     def max_image_bytes(self) -> int:
         return self.max_image_mb * 1024 * 1024
+
+    def max_video_bytes(self) -> int:
+        return self.max_video_mb * 1024 * 1024
 
 
 @lru_cache
