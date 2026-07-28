@@ -1,0 +1,26 @@
+services:
+  face-rec:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PYTHON_VERSION: "3.12"
+    image: face-rec-service:latest
+    container_name: face-rec-service
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${HOST_PORT:-8088}:8088"
+    volumes:
+      # Persist / share model cache across container rebuilds.
+      - face_rec_models:/app/models
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8088/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  face_rec_models:

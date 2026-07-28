@@ -1,0 +1,284 @@
+{
+  "info": {
+    "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "name": "FaceRecService",
+    "description": "Stateless face-recognition microservice (FastAPI).\n\nAll endpoints except `GET /health` require the `X-API-Key` header.\n\nImage endpoints accept either:\n- `multipart/form-data` with a `file` field, or\n- `application/json` with an `image_base64` field.\n\nSet collection variables `baseUrl` and `apiKey` before running requests.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      { "key": "key", "value": "X-API-Key", "type": "string" },
+      { "key": "value", "value": "{{apiKey}}", "type": "string" },
+      { "key": "in", "value": "header", "type": "string" }
+    ]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8088" },
+    { "key": "apiKey", "value": "change-me-to-a-long-random-string" }
+  ],
+  "item": [
+    {
+      "name": "Meta",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            },
+            "description": "Public liveness / readiness probe. No API key required."
+          },
+          "response": []
+        },
+        {
+          "name": "Info",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/info",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "info"]
+            },
+            "description": "Model + service configuration (requires API key)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Face",
+      "item": [
+        {
+          "name": "Detect (multipart)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Image file containing one or more faces."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/detect",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "detect"]
+            },
+            "description": "Detect all faces in an image (no embeddings). Multipart upload."
+          },
+          "response": []
+        },
+        {
+          "name": "Detect (base64 JSON)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image_base64\": \"<paste base64-encoded image here>\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/detect",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "detect"]
+            },
+            "description": "Detect all faces in an image (no embeddings). JSON base64 body."
+          },
+          "response": []
+        },
+        {
+          "name": "Embed (multipart)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Image file; primary face embedding is returned."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/embed?strategy=largest",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "embed"],
+              "query": [
+                {
+                  "key": "strategy",
+                  "value": "largest",
+                  "description": "`largest` or `highest_score` — how to pick the primary face."
+                }
+              ]
+            },
+            "description": "Extract a 512-dim L2-normalized embedding for the primary face."
+          },
+          "response": []
+        },
+        {
+          "name": "Embed (base64 JSON)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image_base64\": \"<paste base64-encoded image here>\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/embed?strategy=largest",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "embed"],
+              "query": [
+                {
+                  "key": "strategy",
+                  "value": "largest",
+                  "description": "`largest` or `highest_score`."
+                }
+              ]
+            },
+            "description": "Extract embedding via JSON base64 body."
+          },
+          "response": []
+        },
+        {
+          "name": "Compare embeddings",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"embedding_a\": [0.01, 0.02],\n  \"embedding_b\": [0.01, 0.02],\n  \"threshold\": 0.40\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/compare",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "compare"]
+            },
+            "description": "Cosine similarity between two pre-computed embeddings. Replace placeholder vectors with real 512-dim embeddings from `/v1/embed`. `threshold` is optional."
+          },
+          "response": []
+        },
+        {
+          "name": "Compare images",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image_a_base64\": \"<paste base64 image A>\",\n  \"image_b_base64\": \"<paste base64 image B>\",\n  \"threshold\": 0.40\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/compare/images",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "compare", "images"]
+            },
+            "description": "Extract embeddings from two images and return cosine similarity. `threshold` is optional."
+          },
+          "response": []
+        },
+        {
+          "name": "Verify (1:1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image_base64\": \"<paste base64-encoded probe image>\",\n  \"embedding\": [0.01, 0.02],\n  \"threshold\": 0.40\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "verify"]
+            },
+            "description": "1:1 match: live image vs a stored embedding. Replace `embedding` with a real vector from `/v1/embed`. `threshold` is optional."
+          },
+          "response": []
+        },
+        {
+          "name": "Identify (1:N)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image_base64\": \"<paste base64-encoded probe image>\",\n  \"candidates\": [\n    {\n      \"user_id\": \"user-1\",\n      \"embedding\": [0.01, 0.02]\n    },\n    {\n      \"user_id\": \"user-2\",\n      \"embedding\": [0.03, 0.04]\n    }\n  ],\n  \"top_k\": 5,\n  \"threshold\": 0.40\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/identify",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "identify"]
+            },
+            "description": "1:N match against candidate embeddings. Returns top-K ranked matches. Replace placeholder embeddings with real vectors. `top_k` and `threshold` are optional (defaults: 5 and MATCH_THRESHOLD)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Video (future)",
+      "item": [
+        {
+          "name": "Video enroll (501 stub)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/video/enroll",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "video", "enroll"]
+            },
+            "description": "Planned endpoint — currently returns 501 Not Implemented."
+          },
+          "response": []
+        },
+        {
+          "name": "Video identify (501 stub)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/video/identify",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "video", "identify"]
+            },
+            "description": "Planned endpoint — currently returns 501 Not Implemented."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
