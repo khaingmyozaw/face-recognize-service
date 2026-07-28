@@ -3,7 +3,7 @@
 A **stateless** face-recognition microservice designed to sit alongside a Laravel backend.
 It only performs computer-vision work — detecting faces, extracting embeddings, and computing
 similarity scores. Persistence of embeddings and the user-face mapping is the responsibility
-of the Laravel side.
+of the Backend.
 
 - **Framework:** FastAPI + Uvicorn (Python 3.12+)
 - **Models:** InsightFace `buffalo_l` (512-dim) via ONNX Runtime
@@ -28,6 +28,7 @@ of the Laravel side.
 ---
 
 ## Architecture
+Using Laravel as Example.
 
 ```
 +----------------+   HTTPS + X-API-Key   +----------------------+
