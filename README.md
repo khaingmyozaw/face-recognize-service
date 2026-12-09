@@ -22,17 +22,18 @@ by different models. When either value changes, re-enroll.
 1. [Architecture](#architecture)
 2. [Endpoints](#endpoints)
 3. [Quickstart (Docker)](#quickstart-docker)
-4. [Local development](#local-development)
-5. [Configuration reference](#configuration-reference)
-6. [API keys and scopes](#api-keys-and-scopes)
-7. [Quality gate](#quality-gate)
-8. [Liveness](#liveness)
-9. [Rate limits](#rate-limits)
-10. [Audit log and metrics](#audit-log-and-metrics)
-11. [Threshold guidance](#threshold-guidance)
-12. [Laravel integration](#laravel-integration)
-13. [Video pipeline](#video-pipeline)
-14. [Testing](#testing)
+4. [Releases](#releases)
+5. [Local development](#local-development)
+6. [Configuration reference](#configuration-reference)
+7. [API keys and scopes](#api-keys-and-scopes)
+8. [Quality gate](#quality-gate)
+9. [Liveness](#liveness)
+10. [Rate limits](#rate-limits)
+11. [Audit log and metrics](#audit-log-and-metrics)
+12. [Threshold guidance](#threshold-guidance)
+13. [Laravel integration](#laravel-integration)
+14. [Video pipeline](#video-pipeline)
+15. [Testing](#testing)
 
 ---
 
@@ -146,6 +147,70 @@ curl -X POST http://localhost:8088/v1/embed \
 
 Store `embedding`, `model_id`, and `model_version` from that response.
 Send them back to `/v1/verify` with the next photo.
+
+`docker compose up -d --build` builds this checkout. To run a published release
+instead, set `FACE_REC_VERSION` as described in [Releases](#releases).
+
+---
+
+## Releases
+
+The service release (`0.2.0`, from `pyproject.toml` and `app/__init__.py`) is
+separate from the API path. `/v1` is the HTTP API version. Shipping `0.2.0` or
+`0.3.0` does not change client URLs.
+
+Pushing a `v*` tag runs the Release workflow: lint, pytest, a Docker build, a
+push to `ghcr.io/khaingmyozaw/face-rec-service`, and a GitHub Release with
+generated notes. A stable tag `v0.2.0` is published as `0.2.0`, `0.2`, and
+`latest`. A prerelease tag such as `v0.3.0-rc.1` is published only as
+`0.3.0-rc.1` and is marked as a prerelease. It does not move `0.3` or `latest`.
+
+The tag text, `pyproject.toml`, and `app/__init__.py` must be the same version.
+`v0.2.0` requires `0.2.0` in both files.
+
+### Cut a release
+
+1. Bump `version` in `pyproject.toml` and `__version__` in `app/__init__.py`.
+2. Commit that change.
+3. Tag the commit and push the tag:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+You can also run the workflow by hand: Actions → Release → Run workflow, and
+pass an existing tag such as `v0.2.0`. The workflow file has to be on the
+commit you select as "Use workflow from".
+
+### Switch the running version
+
+`docker-compose.yml` takes the image from the environment, so the file stays
+as it is:
+
+```bash
+FACE_REC_VERSION=0.2.0 docker compose pull
+FACE_REC_VERSION=0.2.0 docker compose up -d
+```
+
+`0.1.0` and `0.2.0` switch the same way. Put `FACE_REC_VERSION=0.2.0` in `.env`
+if you want Compose to keep that choice. `latest` follows the newest stable
+release. `FACE_REC_IMAGE` overrides the repository (no tag).
+
+Build this checkout instead of pulling:
+
+```bash
+docker compose up -d --build
+```
+
+That image is still tagged
+`${FACE_REC_IMAGE:-ghcr.io/khaingmyozaw/face-rec-service}:${FACE_REC_VERSION:-latest}`.
+
+The first push creates the GHCR package. New packages are often private. To
+pull without a login, open the package on GitHub, set visibility to public,
+and confirm it is linked to this repository. Otherwise `docker login ghcr.io`
+on the server with a token that has `read:packages`. The workflow itself uses
+`GITHUB_TOKEN`; no extra Actions secret is required.
 
 ---
 

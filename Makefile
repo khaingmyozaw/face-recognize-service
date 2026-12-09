@@ -53,7 +53,7 @@ format: $(VENV)
 	$(VENV)/bin/ruff format app tests scripts
 
 docker-build:
-	docker build -t face-rec-service:latest .
+	docker compose build
 
 docker-up:
 	docker compose up -d
