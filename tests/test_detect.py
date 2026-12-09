@@ -7,9 +7,7 @@ from fastapi.testclient import TestClient
 from tests.conftest import AUTH_HEADERS, FakeFaceEngine
 
 
-def test_detect_multipart_returns_faces(
-    client: TestClient, jpeg_bytes: bytes
-) -> None:
+def test_detect_multipart_returns_faces(client: TestClient, jpeg_bytes: bytes) -> None:
     resp = client.post(
         "/v1/detect",
         headers=AUTH_HEADERS,

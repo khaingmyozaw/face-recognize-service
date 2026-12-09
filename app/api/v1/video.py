@@ -15,11 +15,12 @@ import asyncio
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 
-from app.api.deps import get_engine, require_api_key
+from app.api.deps import get_engine, request_id_of, require_any_scope, set_audit
 from app.api.v1._video_input import VideoPayload, load_video_from_request
 from app.config import Settings, get_settings
-from app.exceptions import NoFacesInVideoError
-from app.schemas.common import ErrorResponse
+from app.core.api_keys import RegisteredKey
+from app.exceptions import NoFacesInVideoError, QualityRejectedError
+from app.schemas.common import ErrorResponse, LivenessOut, QualityOut
 from app.schemas.identify import IdentifyMatch
 from app.schemas.video import (
     VideoEnrollResponse,
@@ -32,10 +33,13 @@ from app.services.face_service import (
     aggregate_embeddings,
     embed_frames,
 )
+from app.services.liveness import apply_liveness
+from app.services.model_identity import ensure_active_model, identity_of
+from app.services.pipeline import resolve_liveness_checker
 from app.services.similarity_service import rank_candidates
 from app.services.video_service import VideoFrames, decode_video_base64, extract_frames
 
-router = APIRouter(tags=["video"], dependencies=[Depends(require_api_key)])
+router = APIRouter(tags=["video"])
 
 _VIDEO_ERROR_RESPONSES = {
     400: {"model": ErrorResponse},
@@ -68,14 +72,15 @@ async def _sample_video(
 
 
 async def _embed_video_frames(
-    engine: FaceEngine, video: VideoFrames, *, min_confidence: float
+    engine: FaceEngine, video: VideoFrames, *, settings: Settings
 ) -> list[FrameEmbedding]:
     return await asyncio.to_thread(
         embed_frames,
         engine,
         video.frames,
         video.sampled_indices,
-        min_confidence=min_confidence,
+        min_confidence=settings.min_face_confidence,
+        quality=settings.quality_thresholds(),
     )
 
 
@@ -83,18 +88,47 @@ def _frames_with_embedding(results: list[FrameEmbedding]) -> list[FrameEmbedding
     return [r for r in results if r.face is not None and r.face.embedding]
 
 
-def _guard_face_coverage(
-    frames_with_face: list[FrameEmbedding], *, minimum: int, sampled: int
-) -> None:
-    if len(frames_with_face) < minimum:
-        raise NoFacesInVideoError(
-            "Not enough frames contained a detectable face.",
+def _usable_frames(results: list[FrameEmbedding], *, minimum: int) -> list[FrameEmbedding]:
+    """Return frames that produced an embedding, or explain why none did."""
+    usable = _frames_with_embedding(results)
+    if len(usable) >= minimum:
+        return usable
+    rejected = [row for row in results if row.quality is not None and not row.quality.accepted]
+    if rejected:
+        reasons: list[str] = []
+        for row in rejected:
+            if row.quality is not None:
+                reasons.extend(row.quality.reasons)
+        unique = list(dict.fromkeys(reasons))
+        score = rejected[0].quality.det_score if rejected[0].quality is not None else None
+        raise QualityRejectedError(
+            "Not enough video frames passed quality checks.",
             details={
-                "frames_sampled": sampled,
-                "frames_with_face": len(frames_with_face),
+                "reasons": unique,
+                "frames_sampled": len(results),
+                "frames_with_face": len(usable),
+                "frames_rejected": len(rejected),
                 "min_required": minimum,
             },
+            score=score,
         )
+    raise NoFacesInVideoError(
+        "Not enough frames contained a detectable face.",
+        details={
+            "frames_sampled": len(results),
+            "frames_with_face": len(usable),
+            "min_required": minimum,
+        },
+    )
+
+
+def _best_usable(frames: list[FrameEmbedding]) -> FrameEmbedding:
+    return max(frames, key=lambda row: row.face.det_score if row.face else -1.0)
+
+
+def _frame_image(video: VideoFrames, frame_index: int):
+    position = video.sampled_indices.index(frame_index)
+    return video.frames[position]
 
 
 @router.post(
@@ -110,25 +144,32 @@ async def video_enroll(
     max_frames: int | None = Query(default=None, ge=1, le=1024),
     engine: FaceEngine = Depends(get_engine),
     settings: Settings = Depends(get_settings),
+    _principal: RegisteredKey = Depends(require_any_scope("video", "embed")),
 ) -> VideoEnrollResponse:
     payload = await load_video_from_request(
         request, file=file, max_bytes=settings.max_video_bytes()
     )
-    fps, frames_cap = _resolved_sampling(
-        settings, sample_fps=sample_fps, max_frames=max_frames
-    )
+    fps, frames_cap = _resolved_sampling(settings, sample_fps=sample_fps, max_frames=max_frames)
     video = await _sample_video(payload, settings=settings, sample_fps=fps, max_frames=frames_cap)
-    per_frame = await _embed_video_frames(
-        engine, video, min_confidence=settings.min_face_confidence
-    )
-    faces = _frames_with_embedding(per_frame)
-    _guard_face_coverage(
-        faces, minimum=settings.video_min_frames_with_face, sampled=len(per_frame)
-    )
+    per_frame = await _embed_video_frames(engine, video, settings=settings)
+    faces = _usable_frames(per_frame, minimum=settings.video_min_frames_with_face)
 
-    embeddings = [f.face.embedding for f in faces if f.face and f.face.embedding]
+    embeddings = [row.face.embedding for row in faces if row.face and row.face.embedding]
     aggregated = aggregate_embeddings(embeddings)
-    avg_det = sum(f.face.det_score for f in faces if f.face) / len(faces)
+    avg_det = sum(row.face.det_score for row in faces if row.face) / len(faces)
+    model_id, model_version = identity_of(engine)
+    best = _best_usable(faces)
+    liveness = apply_liveness(
+        mode=settings.liveness_mode,
+        checker=resolve_liveness_checker(request.app.state, settings),
+        image_bgr=_frame_image(video, best.frame_index),
+        face=best.face,  # type: ignore[arg-type]
+        request_id=request_id_of(request),
+        model_id=model_id,
+    )
+    set_audit(request, decision="enrolled", score=avg_det, model_id=model_id)
+    assert best.quality is not None  # noqa: S101
+    assert best.face is not None  # noqa: S101
     return VideoEnrollResponse(
         embedding=aggregated,
         embedding_dim=len(aggregated),
@@ -137,6 +178,10 @@ async def video_enroll(
         avg_det_score=avg_det,
         source_fps=video.source_fps,
         source_frame_count=video.source_frame_count,
+        model_id=model_id or "",
+        model_version=model_version or "",
+        quality=QualityOut.model_validate(best.quality.public_dict()),
+        liveness=LivenessOut.model_validate(liveness.public_dict()),
     )
 
 
@@ -148,18 +193,22 @@ async def video_enroll(
 )
 async def video_identify(
     payload: VideoIdentifyJsonRequest,
+    request: Request,
     engine: FaceEngine = Depends(get_engine),
     settings: Settings = Depends(get_settings),
+    _principal: RegisteredKey = Depends(require_any_scope("video", "identify")),
 ) -> VideoIdentifyResponse:
     if len(payload.candidates) > settings.max_identify_candidates:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=(
                 f"Too many candidates: {len(payload.candidates)} > "
                 f"{settings.max_identify_candidates}"
             ),
         )
 
+    model_id, _version = identity_of(engine)
+    ensure_active_model(model_id, [candidate.model_id for candidate in payload.candidates])
     fps, frames_cap = _resolved_sampling(
         settings, sample_fps=payload.sample_fps, max_frames=payload.max_frames
     )
@@ -170,30 +219,46 @@ async def video_identify(
     video = await _sample_video(
         video_payload, settings=settings, sample_fps=fps, max_frames=frames_cap
     )
-    per_frame = await _embed_video_frames(
-        engine, video, min_confidence=settings.min_face_confidence
-    )
-    faces = _frames_with_embedding(per_frame)
-    _guard_face_coverage(
-        faces, minimum=settings.video_min_frames_with_face, sampled=len(per_frame)
-    )
+    per_frame = await _embed_video_frames(engine, video, settings=settings)
+    faces = _usable_frames(per_frame, minimum=settings.video_min_frames_with_face)
 
-    embeddings = [f.face.embedding for f in faces if f.face and f.face.embedding]
+    embeddings = [row.face.embedding for row in faces if row.face and row.face.embedding]
     aggregated = aggregate_embeddings(embeddings)
     threshold = payload.threshold if payload.threshold is not None else settings.match_threshold
-    candidate_tuples = [(c.user_id, c.embedding) for c in payload.candidates]
-    ranked = rank_candidates(
-        aggregated, candidate_tuples, top_k=payload.top_k, threshold=threshold
-    )
+    candidate_tuples = [
+        (candidate.user_id, candidate.embedding) for candidate in payload.candidates
+    ]
+    ranked = rank_candidates(aggregated, candidate_tuples, top_k=payload.top_k, threshold=threshold)
     matches = [
         IdentifyMatch(user_id=user_id, similarity=sim, is_match=is_match)
         for user_id, sim, is_match in ranked
     ]
-    best = matches[0] if matches and matches[0].is_match else None
+    best_match = matches[0] if matches and matches[0].is_match else None
+    best_frame = _best_usable(faces)
+    liveness = apply_liveness(
+        mode=settings.liveness_mode,
+        checker=resolve_liveness_checker(request.app.state, settings),
+        image_bgr=_frame_image(video, best_frame.frame_index),
+        face=best_frame.face,  # type: ignore[arg-type]
+        request_id=request_id_of(request),
+        model_id=model_id,
+    )
+    top_score = matches[0].similarity if matches else None
+    set_audit(
+        request,
+        decision="match" if best_match is not None else "no_match",
+        score=top_score,
+        model_id=model_id,
+    )
+    assert best_frame.quality is not None  # noqa: S101
+    assert best_frame.face is not None  # noqa: S101
     return VideoIdentifyResponse(
         frames_sampled=len(per_frame),
         frames_with_face=len(faces),
         threshold=threshold,
         matches=matches,
-        best_match=best,
+        best_match=best_match,
+        model_id=model_id or "",
+        quality=QualityOut.model_validate(best_frame.quality.public_dict()),
+        liveness=LivenessOut.model_validate(liveness.public_dict()),
     )

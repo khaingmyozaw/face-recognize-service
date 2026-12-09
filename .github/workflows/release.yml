@@ -1,0 +1,161 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing git tag to release, including the v prefix (for example v0.2.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  IMAGE: ghcr.io/khaingmyozaw/face-rec-service
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Resolve version
+        id: ver
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            raw="$INPUT_TAG"
+          else
+            raw="$REF_NAME"
+          fi
+          if [[ ! "$raw" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Tag must look like v0.2.0 or v0.3.0-rc.1, got: $raw" >&2
+            exit 1
+          fi
+          version="${raw#v}"
+          py_ver="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
+          app_ver="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' app/__init__.py)"
+          if [ "$py_ver" != "$version" ] || [ "$app_ver" != "$version" ]; then
+            echo "Tag $raw is version $version, but pyproject.toml is '$py_ver' and app/__init__.py is '$app_ver'." >&2
+            exit 1
+          fi
+          major_minor="${version%%-*}"
+          major_minor="${major_minor%.*}"
+          if [[ "$version" == *-* ]]; then
+            prerelease=true
+          else
+            prerelease=false
+          fi
+          sha="$(git rev-parse HEAD)"
+          {
+            echo "tag=$raw"
+            echo "version=$version"
+            echo "major_minor=$major_minor"
+            echo "prerelease=$prerelease"
+            echo "sha=$sha"
+            echo "tags<<EOF"
+            echo "${IMAGE}:${version}"
+            if [ "$prerelease" = "false" ]; then
+              echo "${IMAGE}:${major_minor}"
+              echo "${IMAGE}:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing $raw (prerelease=$prerelease) at $sha"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libglib2.0-0 libgl1 libgomp1
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip uninstall -y opencv-python opencv-contrib-python || true
+          pip install --force-reinstall --no-deps "opencv-python-headless>=4.11.0,<5"
+
+      - name: Lint
+        run: ruff check app tests scripts
+
+      - name: Test
+        env:
+          API_KEY: test-key-abcdefgh
+        run: pytest
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.ver.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.title=face-rec-service
+            org.opencontainers.image.version=${{ steps.ver.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.ver.outputs.sha }}
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          SHA: ${{ steps.ver.outputs.sha }}
+          PRERELEASE: ${{ steps.ver.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          # --verify-tag refuses to create a git tag. Prereleases are not marked Latest.
+          if [ "$PRERELEASE" = "true" ]; then
+            kind_flags=(--prerelease)
+          else
+            kind_flags=(--latest)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            notes_file="$(mktemp)"
+            gh api \
+              --method POST \
+              -H "Accept: application/vnd.github+json" \
+              "/repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$SHA" \
+              --jq .body > "$notes_file"
+            gh release edit "$TAG" \
+              --verify-tag \
+              --target "$SHA" \
+              --title "$TAG" \
+              --notes-file "$notes_file" \
+              "${kind_flags[@]}"
+          else
+            gh release create "$TAG" \
+              --verify-tag \
+              --target "$SHA" \
+              --title "$TAG" \
+              --generate-notes \
+              "${kind_flags[@]}"
+          fi

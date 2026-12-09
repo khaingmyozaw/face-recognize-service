@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.common import LivenessOut
+
 
 class CompareEmbeddingsRequest(BaseModel):
     """Compare two pre-computed embeddings."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     embedding_a: list[float] = Field(..., min_length=1)
     embedding_b: list[float] = Field(..., min_length=1)
@@ -18,9 +20,14 @@ class CompareEmbeddingsRequest(BaseModel):
         le=1.0,
         description="Override MATCH_THRESHOLD for this call.",
     )
+    model_id_a: str | None = Field(
+        None,
+        description="Model that produced embedding_a. Compared with model_id_b when both are set.",
+    )
+    model_id_b: str | None = None
 
     @model_validator(mode="after")
-    def _check_same_length(self) -> "CompareEmbeddingsRequest":
+    def _check_same_length(self) -> CompareEmbeddingsRequest:
         if len(self.embedding_a) != len(self.embedding_b):
             raise ValueError("embedding_a and embedding_b must have the same length")
         return self
@@ -37,8 +44,13 @@ class CompareImagesRequest(BaseModel):
 
 
 class CompareResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     similarity: float = Field(..., ge=-1.0, le=1.0)
     threshold: float = Field(..., ge=-1.0, le=1.0)
     is_match: bool
+    model_id: str | None = Field(
+        None,
+        description="Shared model id, or the engine id when images were embedded.",
+    )
+    liveness: LivenessOut | None = None

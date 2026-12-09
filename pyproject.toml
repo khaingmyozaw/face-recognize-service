@@ -1,6 +1,6 @@
 [project]
 name = "face-rec-service"
-version = "0.1.0"
+version = "0.2.0"
 description = "Stateless face recognition microservice (FastAPI + InsightFace) for Laravel backends."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -25,9 +25,11 @@ ignore = ["B008"]  # allow Depends() in defaults
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["T20"]
+"scripts/*" = ["T20"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"
 addopts = "-ra -q"
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

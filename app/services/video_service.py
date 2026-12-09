@@ -104,9 +104,7 @@ def _write_temp_video(data: bytes, *, suffix: str) -> Path:
     return Path(name)
 
 
-def _sample_frames(
-    path: Path, *, sample_fps: float, max_frames: int
-) -> VideoFrames:
+def _sample_frames(path: Path, *, sample_fps: float, max_frames: int) -> VideoFrames:
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         cap.release()

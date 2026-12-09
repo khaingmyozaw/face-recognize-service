@@ -6,6 +6,7 @@ import logging
 import sys
 from logging import Logger
 
+from app.core.audit import configure_audit_logging
 
 _FORMAT = "%(asctime)s %(levelname)-8s [%(name)s] %(message)s"
 _DATEFMT = "%Y-%m-%dT%H:%M:%S%z"
@@ -24,6 +25,7 @@ def configure_logging(level: str = "INFO") -> None:
     handler.setFormatter(logging.Formatter(fmt=_FORMAT, datefmt=_DATEFMT))
     root.addHandler(handler)
     root.setLevel(level.upper())
+    configure_audit_logging()
 
     # Silence overly chatty third-party loggers unless explicitly at DEBUG.
     if level.upper() != "DEBUG":

@@ -11,6 +11,8 @@ import base64
 import io
 import os
 import tempfile
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -40,42 +42,59 @@ class FakeFaceEngine:
 
     def __init__(self, faces: list[FaceRecord] | None = None, embedding_dim: int = EMBEDDING_DIM):
         self._faces = list(faces or [])
+        self._lock = threading.Lock()
+        self.analyze_delay_s = 0.0
+        self.in_flight = 0
+        self.max_in_flight = 0
         self.info = EngineInfo(
             model_name="fake",
             embedding_dim=embedding_dim,
             det_size=(320, 320),
             providers=["FakeProvider"],
+            model_id="fake",
+            model_version="test",
+            modules=("detection", "recognition"),
         )
 
     def load(self) -> None:
         return None
 
-    def analyze(
-        self, image_bgr: np.ndarray, *, with_embedding: bool = True
-    ) -> list[FaceRecord]:
-        if not with_embedding:
+    def analyze(self, image_bgr: np.ndarray, *, with_embedding: bool = True) -> list[FaceRecord]:
+        with self._lock:
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        try:
+            if self.analyze_delay_s:
+                deadline = time.perf_counter() + 1.0
+                while self.in_flight < 2 and time.perf_counter() < deadline:
+                    time.sleep(0.01)
+                time.sleep(self.analyze_delay_s)
+            if not with_embedding:
+                return [
+                    FaceRecord(
+                        bbox=f.bbox,
+                        landmarks=list(f.landmarks),
+                        det_score=f.det_score,
+                        embedding=None,
+                        age=f.age,
+                        gender=f.gender,
+                    )
+                    for f in self._faces
+                ]
             return [
                 FaceRecord(
                     bbox=f.bbox,
                     landmarks=list(f.landmarks),
                     det_score=f.det_score,
-                    embedding=None,
+                    embedding=list(f.embedding) if f.embedding else None,
                     age=f.age,
                     gender=f.gender,
                 )
                 for f in self._faces
             ]
-        return [
-            FaceRecord(
-                bbox=f.bbox,
-                landmarks=list(f.landmarks),
-                det_score=f.det_score,
-                embedding=list(f.embedding) if f.embedding else None,
-                age=f.age,
-                gender=f.gender,
-            )
-            for f in self._faces
-        ]
+        finally:
+            with self._lock:
+                self.in_flight -= 1
 
     def set_faces(self, faces: list[FaceRecord]) -> None:
         self._faces = list(faces)
@@ -135,12 +154,25 @@ def client(monkeypatch, fake_engine: FakeFaceEngine) -> Iterator[TestClient]:
         yield test_client
 
 
+def patterned_image(width: int = 64, height: int = 64) -> Image.Image:
+    """High-contrast image so the default blur/brightness gate accepts it."""
+    img = Image.new("RGB", (width, height))
+    pixels = img.load()
+    assert pixels is not None
+    for y in range(height):
+        for x in range(width):
+            if ((x // 4) + (y // 4)) % 2 == 0:
+                pixels[x, y] = (32, 48, 64)
+            else:
+                pixels[x, y] = (210, 200, 190)
+    return img
+
+
 @pytest.fixture
 def jpeg_bytes() -> bytes:
-    """A small valid JPEG (grayscale gradient) for upload tests."""
-    img = Image.new("RGB", (64, 64), color=(100, 120, 140))
+    """A small valid JPEG with texture, so the default quality gate accepts it."""
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=85)
+    patterned_image().save(buf, format="JPEG", quality=95)
     return buf.getvalue()
 
 
@@ -158,9 +190,14 @@ def _write_test_video(
     if not writer.isOpened():
         raise RuntimeError("Test fixture: cv2.VideoWriter failed to open (missing MJPG codec?).")
     try:
+        ys, xs = np.indices((height, width))
+        checker = ((xs // 4 + ys // 4) % 2).astype(np.uint8)
         for i in range(frame_count):
-            shade = int(30 + (200 * i / max(1, frame_count - 1)))
-            frame = np.full((height, width, 3), shade, dtype=np.uint8)
+            frame = np.zeros((height, width, 3), dtype=np.uint8)
+            frame[checker == 0] = (32, 48, 64)
+            frame[checker == 1] = (210, 200, 190)
+            bar = (i * 3) % max(1, width - 2)
+            frame[:, bar : bar + 2] = (255, 128, 0)
             writer.write(frame)
     finally:
         writer.release()

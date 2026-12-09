@@ -52,6 +52,33 @@ class ErrorResponse(BaseModel):
     error: ErrorPayload
 
 
+class QualityOut(BaseModel):
+    """Quality metrics for the face that was embedded. Present on success only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    accepted: bool
+    face_size: float | None = None
+    det_score: float | None = None
+    blur: float | None = None
+    brightness: float | None = None
+    roll_deg: float | None = None
+    yaw: float | None = None
+    pitch: float | None = None
+
+
+class LivenessOut(BaseModel):
+    """Liveness hook result. ``live`` is null when the mode is ``off``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: str
+    live: bool | None = None
+    score: float | None = Field(None, ge=0.0, le=1.0)
+    reason: str | None = None
+    checker: str | None = None
+
+
 class ImageBase64Request(BaseModel):
     """Reusable JSON body for endpoints that accept a single base64 image."""
 

@@ -7,9 +7,7 @@ from fastapi.testclient import TestClient
 from tests.conftest import AUTH_HEADERS
 
 
-def test_verify_match(
-    client: TestClient, jpeg_base64: str, sample_embedding: list[float]
-) -> None:
+def test_verify_match(client: TestClient, jpeg_base64: str, sample_embedding: list[float]) -> None:
     resp = client.post(
         "/v1/verify",
         headers=AUTH_HEADERS,
@@ -94,9 +92,7 @@ def test_identify_too_many_candidates_returns_413(
         headers=AUTH_HEADERS,
         json={
             "image_base64": jpeg_base64,
-            "candidates": [
-                {"user_id": f"u{i}", "embedding": sample_embedding} for i in range(5)
-            ],
+            "candidates": [{"user_id": f"u{i}", "embedding": sample_embedding} for i in range(5)],
             "top_k": 5,
         },
     )

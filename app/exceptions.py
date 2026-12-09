@@ -9,10 +9,19 @@ class ServiceError(Exception):
     code: str = "service_error"
     http_status: int = 500
 
-    def __init__(self, message: str, *, details: dict | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        details: dict | None = None,
+        headers: dict[str, str] | None = None,
+        score: float | None = None,
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.details = details or {}
+        self.headers = headers
+        self.score = score
 
 
 class ImageDecodeError(ServiceError):
@@ -43,6 +52,44 @@ class InvalidEmbeddingError(ServiceError):
 class ModelNotReadyError(ServiceError):
     code = "model_not_ready"
     http_status = 503
+
+
+class ModelMismatchError(ServiceError):
+    """Raised when callers try to mix embeddings from different models."""
+
+    code = "model_mismatch"
+    http_status = 400
+
+
+class QualityRejectedError(ServiceError):
+    """Raised when a face fails the configurable quality gate."""
+
+    code = "quality_rejected"
+    http_status = 422
+
+
+class LivenessFailedError(ServiceError):
+    """Raised when liveness mode is ``enforce`` and the face is not live."""
+
+    code = "liveness_failed"
+    http_status = 422
+
+
+class RateLimitedError(ServiceError):
+    """Raised when an in-process rate limit is exceeded."""
+
+    code = "rate_limited"
+    http_status = 429
+
+    def __init__(self, retry_after: int) -> None:
+        seconds = max(1, int(retry_after))
+        super().__init__(
+            "Rate limit exceeded.",
+            details={"retry_after": seconds},
+            headers={"Retry-After": str(seconds)},
+            score=None,
+        )
+        self.retry_after = seconds
 
 
 class NotImplementedYetError(ServiceError):

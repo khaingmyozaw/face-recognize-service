@@ -5,7 +5,10 @@ services:
       dockerfile: Dockerfile
       args:
         PYTHON_VERSION: "3.12"
-    image: face-rec-service:latest
+    # Published release: FACE_REC_VERSION=0.2.0 docker compose pull && docker compose up -d
+    # Local source:     docker compose up -d --build
+    # FACE_REC_IMAGE is the repository without a tag.
+    image: ${FACE_REC_IMAGE:-ghcr.io/khaingmyozaw/face-rec-service}:${FACE_REC_VERSION:-latest}
     container_name: face-rec-service
     restart: unless-stopped
     env_file:

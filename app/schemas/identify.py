@@ -4,14 +4,20 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import LivenessOut, QualityOut
+
 
 class Candidate(BaseModel):
     """A stored user + embedding to compare the query image against."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     user_id: str = Field(..., min_length=1, max_length=128)
     embedding: list[float] = Field(..., min_length=1)
+    model_id: str | None = Field(
+        None,
+        description="Model that produced this stored embedding. Rejected when it differs.",
+    )
 
 
 class IdentifyRequest(BaseModel):
@@ -32,9 +38,12 @@ class IdentifyMatch(BaseModel):
 
 
 class IdentifyResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     face_count: int = Field(..., ge=1)
     threshold: float = Field(..., ge=-1.0, le=1.0)
     matches: list[IdentifyMatch]
     best_match: IdentifyMatch | None = None
+    model_id: str
+    quality: QualityOut
+    liveness: LivenessOut
