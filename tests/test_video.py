@@ -127,9 +127,7 @@ def test_video_identify_too_many_candidates_returns_413(
         headers=AUTH_HEADERS,
         json={
             "video_base64": video_base64,
-            "candidates": [
-                {"user_id": f"u{i}", "embedding": sample_embedding} for i in range(5)
-            ],
+            "candidates": [{"user_id": f"u{i}", "embedding": sample_embedding} for i in range(5)],
         },
     )
     assert resp.status_code == 413

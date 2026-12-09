@@ -7,9 +7,7 @@ from fastapi.testclient import TestClient
 from tests.conftest import AUTH_HEADERS, EMBEDDING_DIM, FakeFaceEngine
 
 
-def test_embed_returns_vector_of_expected_dim(
-    client: TestClient, jpeg_bytes: bytes
-) -> None:
+def test_embed_returns_vector_of_expected_dim(client: TestClient, jpeg_bytes: bytes) -> None:
     resp = client.post(
         "/v1/embed",
         headers=AUTH_HEADERS,
@@ -36,9 +34,7 @@ def test_embed_no_face_returns_422(
     assert resp.json()["error"]["code"] == "no_face_detected"
 
 
-def test_embed_strategy_highest_score(
-    client: TestClient, jpeg_bytes: bytes
-) -> None:
+def test_embed_strategy_highest_score(client: TestClient, jpeg_bytes: bytes) -> None:
     resp = client.post(
         "/v1/embed?strategy=highest_score",
         headers=AUTH_HEADERS,

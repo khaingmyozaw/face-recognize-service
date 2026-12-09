@@ -34,7 +34,12 @@ ENV PATH="$VENV_PATH/bin:$PATH"
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install --upgrade pip && pip install -r requirements.txt
+# insightface depends on opencv-python. Swap it for the headless build so the
+# runtime image does not need a GUI stack. Only detection and recognition are
+# initialized later (MODEL_MODULES); the pack zip still contains the other files.
+RUN pip install --upgrade pip && pip install -r requirements.txt \
+    && (pip uninstall -y opencv-python opencv-contrib-python || true) \
+    && pip install --force-reinstall --no-deps "opencv-python-headless>=4.11.0,<5"
 
 COPY scripts/ ./scripts/
 RUN MODEL_ROOT="$MODEL_ROOT" python scripts/download_models.py

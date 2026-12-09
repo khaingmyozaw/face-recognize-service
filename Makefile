@@ -26,9 +26,13 @@ $(VENV):
 
 install: $(VENV)
 	$(PIP) install -r requirements.txt
+	-$(PIP) uninstall -y opencv-python opencv-contrib-python
+	$(PIP) install --force-reinstall --no-deps "opencv-python-headless>=4.11.0,<5"
 
 install-dev: $(VENV)
 	$(PIP) install -r requirements-dev.txt
+	-$(PIP) uninstall -y opencv-python opencv-contrib-python
+	$(PIP) install --force-reinstall --no-deps "opencv-python-headless>=4.11.0,<5"
 
 download-models: $(VENV)
 	$(PY) scripts/download_models.py

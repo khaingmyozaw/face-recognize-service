@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import LivenessOut, QualityOut
 from app.schemas.identify import Candidate, IdentifyMatch
 
 
@@ -17,8 +18,7 @@ class VideoSamplingOptions(BaseModel):
         gt=0.0,
         le=30.0,
         description=(
-            "Frames-per-second to sample from the source video. "
-            "Defaults to VIDEO_SAMPLE_FPS."
+            "Frames-per-second to sample from the source video. Defaults to VIDEO_SAMPLE_FPS."
         ),
     )
     max_frames: int | None = Field(
@@ -36,7 +36,7 @@ class VideoEnrollJsonRequest(VideoSamplingOptions):
 
 
 class VideoEnrollResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     embedding: list[float] = Field(..., description="L2-normalized aggregated embedding.")
     embedding_dim: int = Field(..., gt=0)
@@ -45,6 +45,10 @@ class VideoEnrollResponse(BaseModel):
     avg_det_score: float = Field(..., ge=0.0, le=1.0)
     source_fps: float = Field(..., ge=0.0)
     source_frame_count: int = Field(..., ge=0)
+    model_id: str
+    model_version: str
+    quality: QualityOut
+    liveness: LivenessOut
 
 
 class VideoIdentifyJsonRequest(VideoSamplingOptions):
@@ -57,10 +61,13 @@ class VideoIdentifyJsonRequest(VideoSamplingOptions):
 
 
 class VideoIdentifyResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     frames_sampled: int = Field(..., ge=1)
     frames_with_face: int = Field(..., ge=1)
     threshold: float = Field(..., ge=-1.0, le=1.0)
     matches: list[IdentifyMatch]
     best_match: IdentifyMatch | None = None
+    model_id: str
+    quality: QualityOut
+    liveness: LivenessOut

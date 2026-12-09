@@ -19,5 +19,7 @@ async def health(request: Request) -> dict:
         "version": __version__,
         "engine_ready": ready,
         "model": info.model_name if info else None,
+        "model_id": info.model_id if info else None,
+        "model_version": info.model_version if info else None,
         "embedding_dim": info.embedding_dim if info else None,
     }

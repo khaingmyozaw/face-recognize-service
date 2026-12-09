@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import compare, detect, embed, health, identify, info, verify, video
+from app.api.v1 import compare, detect, embed, health, identify, info, metrics, verify, video
 
 api_v1_router = APIRouter()
 
 # Public
 api_v1_router.include_router(health.router, prefix="")
+api_v1_router.include_router(metrics.router, prefix="")
 
 # Authenticated
 api_v1_router.include_router(info.router, prefix="/v1")

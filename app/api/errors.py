@@ -20,17 +20,20 @@ def _envelope(code: str, message: str, details: dict | None = None) -> dict:
     return payload
 
 
-async def service_error_handler(_: Request, exc: ServiceError) -> JSONResponse:
+async def service_error_handler(request: Request, exc: ServiceError) -> JSONResponse:
     logger.info("Service error: %s (%s)", exc.message, exc.code)
+    _remember_decision(request, decision=exc.code, score=exc.score)
     return JSONResponse(
         status_code=exc.http_status,
         content=_envelope(exc.code, exc.message, exc.details),
+        headers=exc.headers,
     )
 
 
-async def http_exception_handler(_: Request, exc: HTTPException) -> JSONResponse:
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     code = _http_code_from_status(exc.status_code)
     message = exc.detail if isinstance(exc.detail, str) else "HTTP error"
+    _remember_decision(request, decision=code, score=None)
     return JSONResponse(
         status_code=exc.status_code,
         content=_envelope(code, message),
@@ -38,14 +41,12 @@ async def http_exception_handler(_: Request, exc: HTTPException) -> JSONResponse
     )
 
 
-async def validation_exception_handler(
-    _: Request, exc: RequestValidationError
-) -> JSONResponse:
+async def validation_exception_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
     # ``exc.errors()`` may include non-serializable objects (e.g. raw exceptions
     # inside ``ctx``); ``jsonable_encoder`` collapses them into safe primitives.
     safe_errors = jsonable_encoder(exc.errors(), custom_encoder={Exception: str})
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content=_envelope(
             "validation_error",
             "Request validation failed.",
@@ -54,12 +55,21 @@ async def validation_exception_handler(
     )
 
 
-async def unhandled_exception_handler(_: Request, exc: Exception) -> JSONResponse:
-    logger.exception("Unhandled exception: %s", exc)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled exception")
+    _remember_decision(request, decision="internal_error", score=None)
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content=_envelope("internal_error", "Internal server error."),
     )
+
+
+def _remember_decision(request: Request, *, decision: str, score: float | None) -> None:
+    """Let the audit middleware emit the error code without reading the body."""
+    if getattr(request.state, "audit_decision", None) is None:
+        request.state.audit_decision = decision
+    if score is not None and getattr(request.state, "audit_score", None) is None:
+        request.state.audit_score = score
 
 
 def _http_code_from_status(status_code: int) -> str:

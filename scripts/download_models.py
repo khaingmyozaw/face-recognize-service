@@ -25,10 +25,16 @@ def main() -> int:
         print(f"[download_models] insightface is not installed: {exc}", file=sys.stderr)
         return 1
 
+    modules = [
+        part.strip()
+        for part in os.environ.get("MODEL_MODULES", "detection,recognition").split(",")
+        if part.strip()
+    ]
     try:
         app = FaceAnalysis(
             name=model_name,
             root=str(model_root),
+            allowed_modules=modules,
             providers=["CPUExecutionProvider"],
         )
         app.prepare(ctx_id=-1, det_size=(det_w, det_h))

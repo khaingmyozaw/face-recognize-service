@@ -14,6 +14,7 @@ from app.exceptions import (
 from app.schemas.common import BoundingBox, FaceRecordOut
 from app.schemas.embed import SelectionStrategy
 from app.services.face_engine import FaceEngineProtocol, FaceRecord
+from app.services.quality import QualityAssessment, QualityThresholds, evaluate_quality
 
 
 @dataclass
@@ -23,6 +24,7 @@ class FrameEmbedding:
     frame_index: int
     face: FaceRecord | None
     face_count: int
+    quality: QualityAssessment | None = None
 
 
 def detect_faces(
@@ -78,9 +80,7 @@ def embedding_from_image(
 
     Returns the selected FaceRecord and the total face count (post-filter).
     """
-    faces = detect_faces(
-        engine, image_bgr, min_confidence=min_confidence, with_embedding=True
-    )
+    faces = detect_faces(engine, image_bgr, min_confidence=min_confidence, with_embedding=True)
     face = select_primary_face(faces, strategy=strategy)
     if not face.embedding:
         raise InvalidEmbeddingError("Recognition model did not return an embedding.")
@@ -94,22 +94,45 @@ def embed_frames(
     *,
     min_confidence: float,
     strategy: SelectionStrategy = "largest",
+    quality: QualityThresholds | None = None,
 ) -> list[FrameEmbedding]:
-    """Run detection+embedding on each frame; missing faces are recorded (not raised)."""
+    """Run detection+embedding on each frame; missing faces are recorded (not raised).
+
+    Frames that fail the quality gate are kept in the result with ``face=None``
+    and the assessment attached, so the caller can explain the rejection.
+    """
     if len(frames) != len(frame_indices):
         raise ValueError("frames and frame_indices must be the same length.")
 
     results: list[FrameEmbedding] = []
     for idx, frame in zip(frame_indices, frames, strict=True):
-        faces = detect_faces(
-            engine, frame, min_confidence=min_confidence, with_embedding=True
-        )
+        faces = detect_faces(engine, frame, min_confidence=min_confidence, with_embedding=True)
         if not faces:
             results.append(FrameEmbedding(frame_index=idx, face=None, face_count=0))
             continue
         primary = select_primary_face(faces, strategy=strategy)
+        assessment = None
+        if quality is not None:
+            assessment = evaluate_quality(frame, primary, face_count=len(faces), thresholds=quality)
+            if not assessment.accepted:
+                results.append(
+                    FrameEmbedding(
+                        frame_index=idx,
+                        face=None,
+                        face_count=len(faces),
+                        quality=assessment,
+                    )
+                )
+                continue
         face = primary if primary.embedding else None
-        results.append(FrameEmbedding(frame_index=idx, face=face, face_count=len(faces)))
+        results.append(
+            FrameEmbedding(
+                frame_index=idx,
+                face=face,
+                face_count=len(faces),
+                quality=assessment,
+            )
+        )
     return results
 
 
@@ -122,9 +145,7 @@ def aggregate_embeddings(embeddings: Sequence[Sequence[float]]) -> list[float]:
     if not embeddings:
         raise InvalidEmbeddingError("Cannot aggregate an empty list of embeddings.")
 
-    stacked = np.stack(
-        [np.asarray(vec, dtype=np.float32) for vec in embeddings], axis=0
-    )
+    stacked = np.stack([np.asarray(vec, dtype=np.float32) for vec in embeddings], axis=0)
     if not np.isfinite(stacked).all():
         raise InvalidEmbeddingError("Frame embeddings contain non-finite values.")
 
